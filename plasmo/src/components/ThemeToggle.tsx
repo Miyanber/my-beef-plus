@@ -4,19 +4,13 @@ import { useTheme } from 'next-themes';
 import { useEffect, useState } from 'react';
 import { Sun, Moon, Monitor } from 'lucide-react';
 
-type ThemeMode = 'system' | 'light' | 'dark';
-
-const NEXT_THEME: Record<ThemeMode, ThemeMode> = {
-  system: 'light',
-  light: 'dark',
-  dark: 'system',
-};
-
-const THEME_META: Record<ThemeMode, { label: string; nextLabel: string }> = {
-  system: { label: 'システム', nextLabel: 'ライト' },
-  light: { label: 'ライト', nextLabel: 'ダーク' },
-  dark: { label: 'ダーク', nextLabel: 'システム' },
-};
+import {
+  NEXT_THEME,
+  THEME_META,
+  isThemeMode,
+  saveThemeEverywhere,
+  type ThemeMode,
+} from '~lib/theme-sync';
 
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
@@ -29,13 +23,18 @@ export function ThemeToggle() {
 
   if (!mounted) return <div className="w-9 h-9" />;
 
-  const currentTheme: ThemeMode =
-    theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system';
+  const currentTheme: ThemeMode = isThemeMode(theme) ? theme : 'system';
   const meta = THEME_META[currentTheme];
+
+  const handleToggle = () => {
+    const nextTheme = NEXT_THEME[currentTheme];
+    setTheme(nextTheme);
+    saveThemeEverywhere(nextTheme);
+  };
 
   return (
     <button
-      onClick={() => setTheme(NEXT_THEME[currentTheme])}
+      onClick={handleToggle}
       className="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
       aria-label={`テーマ切り替え（現在: ${meta.label}）`}
       title={`テーマ: ${meta.label}（クリックで${meta.nextLabel}に切り替え）`}
