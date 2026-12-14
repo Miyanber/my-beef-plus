@@ -9,6 +9,8 @@ const BEEF2026_MAP_KEY = "beef2026_course_map";
 const BEEF2026_TASK_SYNC_KEY = "beef2026_task_sync_enabled";
 const BEEF2026_TASK_STORE_KEY = "beef2026TaskStore";
 const BEEF2026_SYNC_STATUS_KEY = "beef2026_sync_status";
+const BEEFPLUS_SURVEY_SYNC_KEY = "beefplus_survey_sync_enabled";
+const BEEFPLUS_SURVEY_STORE_KEY = "beefPlusSurveyStore";
 
 export const BEEF2026_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 export const BEEF2026_SYNC_TIMEOUT_MS = 25 * 1000;
@@ -367,5 +369,37 @@ export async function requestBeef2026BackgroundSync(force = false): Promise<Sync
   } catch {
     return { started: false, reason: "unavailable" };
   }
+}
+
+// ---------------------------------------------------------------------------
+// BEEF+ アンケート同期設定・キャッシュ管理
+// ---------------------------------------------------------------------------
+
+/**
+ * BEEF+ アンケート同期が有効かどうかを同期的に取得する (デフォルト: true)
+ */
+export function getSyncBeefPlusSurveySync(): boolean {
+  return getSyncCache<boolean>(BEEFPLUS_SURVEY_SYNC_KEY) ?? true;
+}
+
+/**
+ * BEEF+ アンケート同期設定を保存する
+ */
+export function setSyncBeefPlusSurveySync(enabled: boolean): void {
+  setSyncCache(BEEFPLUS_SURVEY_SYNC_KEY, enabled);
+}
+
+/**
+ * BEEF+ アンケートキャッシュを同期的に取得する
+ */
+export function getSyncBeefPlusSurveyStore(): TaskStore | undefined {
+  return getSyncCache<TaskStore>(BEEFPLUS_SURVEY_STORE_KEY);
+}
+
+/**
+ * BEEF+ アンケートキャッシュを保存する
+ */
+export function saveBeefPlusSurveyStore(store: TaskStore): void {
+  setSyncCache(BEEFPLUS_SURVEY_STORE_KEY, store);
 }
 

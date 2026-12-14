@@ -126,12 +126,15 @@ export interface Quiz {
   actions: ActionLink[];
 }
 
+export type SurveyStatus = "UNANSWERED" | "COMPLETED" | "UNKNOWN";
+
 // アンケート
 export interface Survey {
   id: string;
   title: string;
   period: DateRange;
   resultOpenPeriod: string;
+  status?: SurveyStatus;
   url: string;
   actions: ActionLink[];
 }

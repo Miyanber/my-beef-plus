@@ -10,14 +10,18 @@ import {
   getBeef2026TaskSyncFromStorage,
   getSyncBeef2026TaskStore,
   getSyncBeef2026TaskSync,
+  getSyncBeefPlusSurveyStore,
+  getSyncBeefPlusSurveySync,
   isBeef2026SyncStale,
   requestBeef2026BackgroundSync,
   setSyncBeef2026TaskStoreCache,
   setSyncBeef2026TaskSync,
+  setSyncBeefPlusSurveySync,
   watchBeef2026SyncStatus,
   watchBeef2026TaskStore,
   type Beef2026SyncStatus,
 } from "~lib/storage-cache";
+import { syncBeefPlusSurveys } from "~lib/survey-sync";
 import type { TaskItem, TaskStore } from "~lib/timetable-data";
 import { usePageData } from "~lib/use-page-data";
 import { cn } from "~lib/utils";
@@ -30,6 +34,122 @@ function formatSyncTimestamp(iso: string | undefined): string {
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+const ACCENT_STYLES = {
+  emerald: {
+    container:
+      "border-emerald-300/80 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800/80 dark:bg-emerald-950/30 dark:text-emerald-200",
+    switchTrack: "bg-emerald-600 dark:bg-emerald-500",
+    divider: "bg-emerald-300/60 dark:bg-emerald-800/60",
+    status: "text-emerald-700/85 dark:text-emerald-300/80",
+    iconBtn:
+      "text-emerald-700 hover:bg-emerald-200/60 dark:text-emerald-300 dark:hover:bg-emerald-800/50",
+  },
+  sky: {
+    container:
+      "border-sky-300/80 bg-sky-50/70 text-sky-900 dark:border-sky-800/80 dark:bg-sky-950/30 dark:text-sky-200",
+    switchTrack: "bg-sky-600 dark:bg-sky-500",
+    divider: "bg-sky-300/60 dark:bg-sky-800/60",
+    status: "text-sky-700/85 dark:text-sky-300/80",
+    iconBtn:
+      "text-sky-700 hover:bg-sky-200/60 dark:text-sky-300 dark:hover:bg-sky-800/50",
+  },
+} as const;
+
+interface SyncControlPillProps {
+  label: string;
+  enabled: boolean;
+  onToggle: () => void;
+  statusText: string;
+  isSyncing: boolean;
+  onManualSync: () => void;
+  syncTitle: string;
+  accent: keyof typeof ACCENT_STYLES;
+  externalUrl?: string;
+  externalTitle?: string;
+}
+
+function SyncControlPill({
+  label,
+  enabled,
+  onToggle,
+  statusText,
+  isSyncing,
+  onManualSync,
+  syncTitle,
+  accent,
+  externalUrl,
+  externalTitle,
+}: SyncControlPillProps) {
+  const styles = ACCENT_STYLES[accent];
+  return (
+    <div
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs transition-colors",
+        enabled ? styles.container : "border-border bg-card text-muted-foreground",
+      )}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        onClick={onToggle}
+        className="inline-flex items-center gap-2 font-semibold transition-opacity hover:opacity-85"
+      >
+        <span>{label}</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors",
+            enabled ? styles.switchTrack : "bg-muted-foreground/30",
+          )}
+        >
+          <span
+            className={cn(
+              "inline-block size-3 rounded-full bg-white shadow-sm transition-transform",
+              enabled ? "translate-x-3.5" : "translate-x-0.5",
+            )}
+          />
+        </span>
+      </button>
+
+      {enabled && (
+        <>
+          <span className={cn("h-3.5 w-px", styles.divider)} />
+          <span className={cn("text-[11px] tabular-nums", styles.status)}>{statusText}</span>
+          <button
+            type="button"
+            onClick={onManualSync}
+            disabled={isSyncing}
+            title={syncTitle}
+            aria-label={syncTitle}
+            className={cn(
+              "inline-flex size-5 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+              styles.iconBtn,
+            )}
+          >
+            <RefreshCw className={cn("size-3", isSyncing && "animate-spin")} />
+          </button>
+          {externalUrl && (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={externalTitle}
+              aria-label={externalTitle}
+              className={cn(
+                "inline-flex size-5 items-center justify-center rounded-md transition-colors",
+                styles.iconBtn,
+              )}
+            >
+              <ExternalLink className="size-3" />
+            </a>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TaskPage() {
   const { data } = usePageData<TaskStore>({
     key: "taskStore",
@@ -40,6 +160,13 @@ export function TaskPage() {
   const [beef2026Store, setBeef2026Store] = useState<TaskStore | undefined>(() => getSyncBeef2026TaskStore());
   const [syncStatus, setSyncStatus] = useState<Beef2026SyncStatus | undefined>(undefined);
   const autoSyncTriggeredRef = useRef(false);
+
+  const [surveySyncEnabled, setSurveySyncEnabled] = useState<boolean>(() => getSyncBeefPlusSurveySync());
+  const [surveyStore, setSurveyStore] = useState<TaskStore | undefined>(() => getSyncBeefPlusSurveyStore());
+  const [isSurveySyncing, setIsSurveySyncing] = useState(false);
+  const [surveyProgress, setSurveyProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [surveySyncError, setSurveySyncError] = useState<string | null>(null);
+  const surveyAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -85,6 +212,63 @@ export function TaskPage() {
     };
   }, []);
 
+  const runSurveySync = async (force: boolean) => {
+    surveyAbortRef.current?.abort();
+    const controller = new AbortController();
+    surveyAbortRef.current = controller;
+
+    setIsSurveySyncing(true);
+    setSurveySyncError(null);
+    setSurveyProgress(null);
+
+    try {
+      const store = await syncBeefPlusSurveys({
+        force,
+        signal: controller.signal,
+        onProgress: (completed, total) => {
+          if (!controller.signal.aborted) {
+            setSurveyProgress({ completed, total });
+          }
+        },
+      });
+      if (!controller.signal.aborted) {
+        setSurveyStore(store);
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setSurveySyncError("アンケートの取得に失敗しました");
+      }
+    } finally {
+      if (surveyAbortRef.current === controller) {
+        setIsSurveySyncing(false);
+        setSurveyProgress(null);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!surveySyncEnabled) {
+      surveyAbortRef.current?.abort();
+      setIsSurveySyncing(false);
+      setSurveyProgress(null);
+      return;
+    }
+    void runSurveySync(false);
+    return () => {
+      surveyAbortRef.current?.abort();
+    };
+  }, [surveySyncEnabled]);
+
+  const handleToggleSurveySync = () => {
+    const next = !surveySyncEnabled;
+    setSurveySyncEnabled(next);
+    setSyncBeefPlusSurveySync(next);
+  };
+
+  const handleManualSurveySync = () => {
+    void runSurveySync(true);
+  };
+
   const handleToggleSync = () => {
     const next = !beef2026SyncEnabled;
     setBeef2026SyncEnabled(next);
@@ -105,14 +289,19 @@ export function TaskPage() {
       ...item,
       source: item.source ?? "beefplus",
     }));
+    const existingUrls = new Set(beefPlusItems.map((item) => item.url));
+    const surveyItems: TaskItem[] =
+      surveySyncEnabled && surveyStore?.items
+        ? surveyStore.items.filter((item) => !existingUrls.has(item.url))
+        : [];
     const beef2026Items: TaskItem[] =
       beef2026SyncEnabled && beef2026Store?.items ? beef2026Store.items : [];
 
     return {
       lastUpdated: data.lastUpdated,
-      items: [...beefPlusItems, ...beef2026Items],
+      items: [...beefPlusItems, ...surveyItems, ...beef2026Items],
     };
-  }, [data, beef2026SyncEnabled, beef2026Store]);
+  }, [data, surveySyncEnabled, surveyStore, beef2026SyncEnabled, beef2026Store]);
 
   if (!mergedStore) {
     return (
@@ -127,6 +316,7 @@ export function TaskPage() {
   }
 
   const lastSyncedLabel = formatSyncTimestamp(beef2026Store?.lastUpdated);
+  const lastSurveySyncedLabel = formatSyncTimestamp(surveyStore?.lastUpdated);
   const isSyncing = syncStatus?.phase === "syncing" && !isBeef2026SyncStale(syncStatus);
   const isSyncError = !isSyncing && syncStatus?.phase === "error" && Boolean(syncStatus.errorMessage);
 
@@ -138,117 +328,74 @@ export function TaskPage() {
           title="課題・テスト一覧"
           subtitle="未提出の課題・小テスト・アンケート一覧"
           actions={
-            <button
-              type="button"
-              role="switch"
-              aria-checked={beef2026SyncEnabled}
-              onClick={handleToggleSync}
-              className={cn(
-                "inline-flex items-center gap-2.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
-                beef2026SyncEnabled
-                  ? "border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 dark:hover:bg-sky-900/40"
-                  : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              <span>BEEF2026 同期</span>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                  beef2026SyncEnabled ? "bg-sky-600 dark:bg-sky-500" : "bg-muted-foreground/30",
-                )}
-              >
-                <span
-                  className={cn(
-                    "inline-block size-3.5 rounded-full bg-white shadow-sm transition-transform",
-                    beef2026SyncEnabled ? "translate-x-[18px]" : "translate-x-1",
-                  )}
-                />
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <SyncControlPill
+                label="アンケート"
+                enabled={surveySyncEnabled}
+                onToggle={handleToggleSurveySync}
+                statusText={
+                  isSurveySyncing
+                    ? surveyProgress && surveyProgress.total > 0
+                      ? `${surveyProgress.completed}/${surveyProgress.total}`
+                      : "取得中"
+                    : surveyStore
+                      ? `${surveyStore.items.length}件${lastSurveySyncedLabel ? ` · ${lastSurveySyncedLabel}` : ""}`
+                      : "未取得"
+                }
+                isSyncing={isSurveySyncing}
+                onManualSync={handleManualSurveySync}
+                syncTitle="アンケートを更新"
+                accent="emerald"
+              />
+              <SyncControlPill
+                label="BEEF2026"
+                enabled={beef2026SyncEnabled}
+                onToggle={handleToggleSync}
+                statusText={
+                  isSyncing
+                    ? "同期中"
+                    : beef2026Store
+                      ? `${beef2026Store.items.length}件${lastSyncedLabel ? ` · ${lastSyncedLabel}` : ""}`
+                      : "未取得"
+                }
+                isSyncing={isSyncing}
+                onManualSync={handleManualSync}
+                syncTitle="BEEF2026 を今すぐ同期"
+                accent="sky"
+                externalUrl={BEEF2026_DASHBOARD_URL}
+                externalTitle="BEEF2026 を開く"
+              />
+            </div>
           }
         />
 
-        {beef2026SyncEnabled && (
-          <div
-            className={cn(
-              "flex flex-col gap-3 rounded-2xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
-              isSyncError
-                ? "border-amber-200/90 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/20"
-                : "border-sky-200/80 bg-sky-50/60 dark:border-sky-900/60 dark:bg-sky-950/20",
-            )}
-          >
-            <div
-              className={cn(
-                "flex items-center gap-2.5",
-                isSyncError ? "text-amber-900 dark:text-amber-200" : "text-sky-900 dark:text-sky-200",
+        {((surveySyncEnabled && surveySyncError) || (beef2026SyncEnabled && isSyncError)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+            <div className="flex flex-col gap-1">
+              {surveySyncEnabled && surveySyncError && (
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>{surveySyncError}</span>
+                </div>
               )}
-            >
-              {isSyncError ? (
-                <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              ) : (
-                <RefreshCw
-                  className={cn(
-                    "size-4 shrink-0 text-sky-600 dark:text-sky-400",
-                    isSyncing && "animate-spin",
-                  )}
-                />
-              )}
-
-              {isSyncing ? (
-                <span>
-                  バックグラウンドで BEEF2026 を同期中…
-                  {beef2026Store && (
-                    <span className="ml-2 text-sky-700/80 dark:text-sky-300/80">
-                      (キャッシュ: {beef2026Store.items.length}件{lastSyncedLabel ? ` / ${lastSyncedLabel}` : ""})
-                    </span>
-                  )}
-                </span>
-              ) : isSyncError ? (
-                <span>
-                  {syncStatus?.errorMessage}
-                  {beef2026Store && (
-                    <span className="ml-2 text-amber-800/80 dark:text-amber-300/80">
-                      (キャッシュ: {beef2026Store.items.length}件{lastSyncedLabel ? ` / ${lastSyncedLabel}` : ""})
-                    </span>
-                  )}
-                </span>
-              ) : beef2026Store ? (
-                <span>
-                  BEEF2026 同期中（{beef2026Store.items.length}件）
-                  {lastSyncedLabel && (
-                    <span className="ml-2 text-sky-700/80 dark:text-sky-300/80">
-                      最終同期: {lastSyncedLabel}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span>
-                  BEEF2026 のデータがまだありません。自動同期または「今すぐ同期」で取り込めます。
-                </span>
+              {beef2026SyncEnabled && isSyncError && (
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>{syncStatus?.errorMessage}</span>
+                </div>
               )}
             </div>
-
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleManualSync}
-                disabled={isSyncing}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 shadow-sm transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200 dark:hover:bg-sky-900/60"
-              >
-                <RefreshCw className={cn("size-3.5", isSyncing && "animate-spin")} />
-                <span>{isSyncing ? "同期中..." : "今すぐ同期"}</span>
-              </button>
+            {beef2026SyncEnabled && isSyncError && (
               <a
                 href={BEEF2026_DASHBOARD_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-white/80 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-muted dark:bg-card/80 dark:hover:bg-muted"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-300/80 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100/70 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/40"
               >
                 <span>BEEF2026 を開く</span>
-                <ExternalLink className="size-3.5" />
+                <ExternalLink className="size-3" />
               </a>
-            </div>
+            )}
           </div>
         )}
 

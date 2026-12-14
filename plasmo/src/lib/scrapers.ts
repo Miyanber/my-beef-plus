@@ -3,6 +3,7 @@
  * 「描画完了を待つ」処理だけをここに置き、実際の解析は副作用のない lib/parsers に任せる。
  */
 import { parseCourseDetail, parseGlobalChrome, parseTasks, parseTimetable } from "./parsers";
+import { updateCourseSurveysInStore } from "./survey-sync";
 import type { CourseDetail, GlobalChrome, TaskStore, TimetableStore } from "./timetable-data";
 import { waitForDomReady, waitForSelector } from "./utils";
 
@@ -36,7 +37,9 @@ export async function scrapeCourseDetail(courseId: string): Promise<CourseDetail
   await waitForDomReady();
   await waitForSelector("#courseTopForm");
   await waitForQuillEditors();
-  return parseCourseDetail(document, courseId);
+  const detail = parseCourseDetail(document, courseId);
+  updateCourseSurveysInStore(detail);
+  return detail;
 }
 
 export async function scrapeTasks(): Promise<TaskStore> {

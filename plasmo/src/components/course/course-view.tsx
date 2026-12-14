@@ -492,6 +492,12 @@ function QuizSection({ items }: { items: Quiz[] }) {
   )
 }
 
+function surveyBadge(s: Survey) {
+  if (s.status === "COMPLETED") return <StatusBadge tone="success">回答済</StatusBadge>
+  if (s.status === "UNANSWERED") return <StatusBadge tone="danger">未回答</StatusBadge>
+  return null
+}
+
 function SurveySection({ items }: { items: Survey[] }) {
   return (
     <SectionCard title="アンケート" icon={<ClipboardList />} accent="bg-emerald-500" count={items.length}>
@@ -501,9 +507,12 @@ function SurveySection({ items }: { items: Survey[] }) {
         <ul className="divide-y divide-border/60">
           {items.map((s) => (
             <li key={s.id || s.title} className="flex flex-col gap-1.5 px-4 py-3">
-              <ItemLink href={s.url} className="text-sm">
-                {s.title}
-              </ItemLink>
+              <div className="flex items-start justify-between gap-2">
+                <ItemLink href={s.url} className="text-sm">
+                  {s.title}
+                </ItemLink>
+                {surveyBadge(s)}
+              </div>
               <p className="text-xs text-muted-foreground">{formatRange(s.period)}</p>
               <Actions actions={s.actions} />
             </li>
