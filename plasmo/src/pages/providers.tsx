@@ -12,25 +12,27 @@ import {
 const ThemeBridge = ({ children }: { children: React.ReactNode }) => {
   const { theme, resolvedTheme, setTheme } = useTheme()
   const containerRef = useRef<HTMLDivElement>(null)
+  const setThemeRef = useRef(setTheme)
+  setThemeRef.current = setTheme
 
   useEffect(() => {
     let active = true
 
     void syncThemeFromExtensionStorage((saved) => {
       if (!active) return
-      setTheme(saved)
+      setThemeRef.current(saved)
     })
 
     const unwatch = watchExtensionTheme((nextMode) => {
       if (!active) return
-      setTheme(nextMode)
+      setThemeRef.current(nextMode)
     })
 
     const handleThemeEvent = (e: Event) => {
       if (!active) return
       const targetTheme = (e as CustomEvent<{ theme?: unknown }>).detail?.theme
       if (isThemeMode(targetTheme)) {
-        setTheme(targetTheme)
+        setThemeRef.current(targetTheme)
       }
     }
 
@@ -41,7 +43,7 @@ const ThemeBridge = ({ children }: { children: React.ReactNode }) => {
       unwatch()
       window.removeEventListener(THEME_CHANGE_EVENT, handleThemeEvent)
     }
-  }, [setTheme])
+  }, [])
 
   useEffect(() => {
     const activeTheme = resolvedTheme || theme
