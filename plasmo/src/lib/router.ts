@@ -1,5 +1,6 @@
 import { parseCourseDetail, parseGlobalChrome, parseTasks, parseTimetable } from "./parsers";
 import { getSyncCache, setSyncCache } from "./storage-cache";
+import { updateCourseSurveysInStore } from "./survey-sync";
 import type { CourseDetail, GlobalChrome, TaskStore, TimetableStore } from "./timetable-data";
 import { setNativeHidden } from "./utils";
 
@@ -165,6 +166,7 @@ export async function revalidatePage(targetUrl: string, route: CustomRoute): Pro
     } else if (route.type === "course" && route.courseId) {
       const data = parseCourseDetail(doc, route.courseId);
       setSyncCache(key, data);
+      updateCourseSurveysInStore(data);
       notifyDataUpdated(key, data);
     } else if (route.type === "task") {
       const data = parseTasks(doc);

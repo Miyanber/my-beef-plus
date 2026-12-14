@@ -10,6 +10,7 @@ import type {
   Quiz,
   QuizStatus,
   Survey,
+  SurveyStatus,
   SubmissionStatus,
 } from "../timetable-data";
 import { setBeef2026Url } from "../storage-cache";
@@ -230,6 +231,23 @@ function parseQuizzes(root: ParentNode): Quiz[] {
   });
 }
 
+function toSurveyStatus(actions: { label: string; url: string }[]): SurveyStatus {
+  if (actions.some((a) => a.url.includes("/surveys/takeresult") || a.label.includes("回答確認"))) {
+    return "COMPLETED";
+  }
+  if (
+    actions.some(
+      (a) =>
+        a.url.includes("/surveys/take?") ||
+        a.url.endsWith("/surveys/take") ||
+        a.label.includes("回答する"),
+    )
+  ) {
+    return "UNANSWERED";
+  }
+  return "UNKNOWN";
+}
+
 function parseSurveys(root: ParentNode): Survey[] {
   return Array.from(root.querySelectorAll("#surveyList .sortSurveyBlock")).map((block) => {
     const title = block.querySelector(".surveyTitle");
@@ -240,6 +258,7 @@ function parseSurveys(root: ParentNode): Survey[] {
       title: textOf(title),
       period: splitPeriod(textOf(block.querySelector(".surveyPeriod"))),
       resultOpenPeriod: textOf(block.querySelector(".surveyOpenDate")),
+      status: toSurveyStatus(actions),
       url,
       actions,
     };
